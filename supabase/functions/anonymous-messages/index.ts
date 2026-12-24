@@ -65,6 +65,25 @@ export default {
         }
 
         const senderTokenHash = await sha256Hex(body.senderToken);
+
+        // Rate limit: 5 per browser and 30 in total every 10 minutes.
+        const since = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+        const recent = () => supabase
+          .from("anonymous_messages")
+          .select("id", { count: "exact", head: true })
+          .gte("created_at", since);
+        const [mine, all] = await Promise.all([
+          recent().eq("sender_token_hash", senderTokenHash),
+          recent(),
+        ]);
+        if (mine.error || all.error) {
+          console.error("Rate limit check failed:", mine.error ?? all.error);
+          return jsonResponse({ error: "Could not save your message." }, 500);
+        }
+        if ((mine.count ?? 0) >= 5 || (all.count ?? 0) >= 30) {
+          return jsonResponse({ error: "Too many messages. Try again in a few minutes." }, 429);
+        }
+
         const { error } = await supabase.from("anonymous_messages").insert({
           message,
           sender_token_hash: senderTokenHash,
@@ -133,6 +152,17 @@ export default {
           return jsonResponse({ error: "Could not save the reply." }, 500);
         }
         if (!data) return jsonResponse({ error: "Message not found." }, 404);
+        return jsonResponse({ ok: true });
+      }
+
+      if (action === "owner_delete") {
+        if (!ownerAuthorized(body.ownerKey)) return jsonResponse({ error: "Unauthorized" }, 401);
+        if (!validUuid(body.messageId)) return jsonResponse({ error: "Invalid message ID." }, 400);
+        const { error } = await supabase.from("anonymous_messages").delete().eq("id", body.messageId);
+        if (error) {
+          console.error("Anonymous message delete failed:", error);
+          return jsonResponse({ error: "Could not delete the message." }, 500);
+        }
         return jsonResponse({ ok: true });
       }
 

@@ -1,0 +1,3 @@
+# the function checks sender tokens and the owner key itself
+[functions.anonymous-messages]
+verify_jwt = false

@@ -139,7 +139,7 @@ button, input, textarea {
 .page-stack .steam-card {
   display: none;
 }
-@media (max-width: 1100px) {
+@media (max-width: 1240px) {
   .page-stack {
     display: flex;
     flex-direction: column;
@@ -195,7 +195,7 @@ button, input, textarea {
   max-width: 100%;
   object-fit: contain;
 }
-@media (max-width: 1100px) {
+@media (max-width: 1240px) {
   .page-stack .bunny-card {
     position: static;
     width: min(100%, 440px);
@@ -821,7 +821,7 @@ body.lightbox-open {
   from { transform: translateY(110vh) rotate(0deg); }
   to { transform: translateY(-20vh) rotate(360deg); }
 }
-@media (max-width: 1100px) {
+@media (max-width: 1240px) {
   .page-stack {
     display: flex;
     flex-direction: column;
@@ -896,6 +896,10 @@ body.lightbox-open {
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
     transition-duration: .01ms !important;
+  }
+  .marquee-track {
+    animation: none;
+    padding-left: 10px;
   }
 }
 
@@ -1037,7 +1041,7 @@ body.lightbox-open {
   letter-spacing: 1.5px;
   text-align: center;
 }
-@media (max-width: 1100px) {
+@media (max-width: 1240px) {
   .page-stack .community-column {
     position: static;
     inset: auto;
@@ -1148,7 +1152,7 @@ body.lightbox-open {
     </section>
     <section class="discord-live" id="discord-live" aria-live="polite">
       <div class="discord-avatar-wrap">
-        <img id="discord-avatar" class="discord-avatar" src="discord.png" alt="Discord avatar">
+        <img id="discord-avatar" class="discord-avatar" src="https://cdn.discordapp.com/embed/avatars/0.png" alt="Discord avatar">
         <span id="discord-status-dot" class="discord-status-dot status-offline"></span>
       </div>
       <div class="discord-info">
@@ -1433,15 +1437,9 @@ for (let i = 0; i < 8; i++) {
 }
 (async function () {
   try {
-    if (!window.supabase) throw new Error("Supabase failed to load");
-    const supabaseClient = window.supabase.createClient(
-      SUPABASE_URL,
-      SUPABASE_PUBLISHABLE_KEY
-    );
-
   const ANONYMOUS_MESSAGES_FUNCTION_URL = `${SUPABASE_FUNCTIONS_URL}/anonymous-messages`;
   const ANONYMOUS_SENDER_TOKEN_KEY = "marimeowzillaAnonymousSenderToken";
-  const ANONYMOUS_OWNER_KEY_KEY = "guestbookOwnerKey";
+  const ANONYMOUS_OWNER_KEY_KEY = "anonymousOwnerKey";
   const anonymousMessageForm = document.getElementById("anonymous-message-form");
   const anonymousMessageInput = document.getElementById("anonymous-message");
   const anonymousMessageStatus = document.getElementById("anonymous-message-status");
@@ -1519,6 +1517,10 @@ for (let i = 0; i < 8; i++) {
 
   function renderAnonymousOwnerMessages(messages) {
     if (!anonymousOwnerMessages) return;
+    const drafts = new Map();
+    anonymousOwnerMessages.querySelectorAll("[data-reply-input]").forEach(input => {
+      if (input.value !== input.defaultValue) drafts.set(input.id, input.value);
+    });
     if (!messages?.length) {
       anonymousOwnerMessages.innerHTML = '<p class="anonymous-hint">No messages yet.</p>';
       return;
@@ -1531,9 +1533,13 @@ for (let i = 0; i < 8; i++) {
         <label class="anonymous-owner-label" for="anonymous-reply-${escapeHtml(entry.id)}">YOUR REPLY</label>
         <textarea id="anonymous-reply-${escapeHtml(entry.id)}" class="gb-input" maxlength="3000" data-reply-input>${escapeHtml(entry.reply || "")}</textarea>
         <button class="btn" type="button" data-action="save-reply">Save reply</button>
+        <button class="btn" type="button" data-action="delete-message">Delete</button>
         ${entry.replied_at ? `<div class="anonymous-owner-time">Last replied: ${escapeHtml(new Date(entry.replied_at).toLocaleString())}</div>` : ""}
       </article>
     `).join("");
+    anonymousOwnerMessages.querySelectorAll("[data-reply-input]").forEach(input => {
+      if (drafts.has(input.id)) input.value = drafts.get(input.id);
+    });
   }
 
   async function loadAnonymousOwnerMessages() {
@@ -1638,6 +1644,22 @@ for (let i = 0; i < 8; i++) {
     }
   });
 
+  anonymousOwnerMessages?.addEventListener("click", async event => {
+    const button = event.target.closest('[data-action="delete-message"]');
+    if (!button || !anonymousOwnerUnlocked) return;
+    const messageId = button.closest("[data-message-id]")?.dataset.messageId;
+    if (!messageId || !window.confirm("Delete this message for good?")) return;
+    button.disabled = true;
+    try {
+      await callAnonymousMessagesApi({ action: "owner_delete", ownerKey: anonymousOwnerKey, messageId });
+      await loadAnonymousOwnerMessages();
+    } catch (error) {
+      console.error("Could not delete anonymous message:", error);
+      if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = "couldn't delete it.";
+      button.disabled = false;
+    }
+  });
+
   async function restoreAnonymousOwnerSession() {
     if (!anonymousOwnerKey) return;
     try {
@@ -1659,6 +1681,11 @@ for (let i = 0; i < 8; i++) {
 
   await refreshAnonymousSenderMessages();
   await restoreAnonymousOwnerSession();
+    if (!window.supabase) throw new Error("Supabase failed to load");
+    const supabaseClient = window.supabase.createClient(
+      SUPABASE_URL,
+      SUPABASE_PUBLISHABLE_KEY
+    );
     const counterEl = document.getElementById("visit-counter");
     async function handleVisitorCounter() {
       if (!counterEl) return;
@@ -1672,13 +1699,14 @@ for (let i = 0; i < 8; i++) {
         if (error) throw error;
         let currentCount = data?.count || 0;
         if (!alreadyVisited) {
-          currentCount++;
-          const { error: updateErr } = await supabaseClient
-            .from("visitors")
-            .update({ count: currentCount })
-            .eq("id", 1);
-          if (updateErr) throw updateErr;
-          localStorage.setItem("hasVisited", "true");
+          const { data: newCount, error: updateErr } = await supabaseClient
+            .rpc("increment_visitors");
+          if (updateErr) {
+            console.error("Counter update error:", updateErr);
+          } else {
+            currentCount = newCount;
+            localStorage.setItem("hasVisited", "true");
+          }
         }
         counterEl.textContent = String(currentCount).padStart(6, "0");
       } catch (error) {
