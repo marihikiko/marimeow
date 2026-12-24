@@ -918,6 +918,91 @@ body.lightbox-open {
 .anonymous-message-form button { align-self: stretch; padding: 9px 7px; font-size: 9px; }
 .anonymous-message-form button:disabled { opacity: .6; cursor: wait; transform: none; }
 #anonymous-message-status { min-height: 16px; margin: 0; color: #c52a49; font-size: 9px; }
+.anonymous-private-inbox,
+.anonymous-owner-panel {
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px dashed #532036;
+}
+.anonymous-private-inbox .section-title,
+.anonymous-owner-panel .section-title {
+  margin-bottom: 8px;
+  text-align: left;
+}
+.anonymous-private-list,
+.anonymous-owner-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+.anonymous-private-entry,
+.anonymous-owner-entry {
+  min-width: 0;
+  padding: 10px;
+  background: #09070b;
+  border: 1px solid #48202e;
+  overflow-wrap: anywhere;
+}
+.anonymous-private-time,
+.anonymous-owner-time {
+  color: #776270;
+  font-size: 9px;
+}
+.anonymous-private-label,
+.anonymous-owner-label {
+  margin-top: 6px;
+  color: #c52a49;
+  font: 600 9px "Cinzel", serif;
+  letter-spacing: 1px;
+}
+.anonymous-private-text,
+.anonymous-owner-text {
+  color: #c4b8c2;
+  font-size: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.anonymous-private-reply {
+  margin-top: 10px;
+  padding: 8px;
+  background: #130a11;
+  border-left: 2px solid #a52242;
+}
+.anonymous-private-reply p {
+  margin: 4px 0 0;
+  color: #d3bdca;
+  font-size: 10px;
+  white-space: pre-wrap;
+}
+.anonymous-private-pending {
+  margin-top: 8px;
+  color: #8d7987;
+  font-size: 9px;
+  font-style: italic;
+}
+.anonymous-owner-tools { margin-top: 10px; }
+.anonymous-owner-tools > .owner-login { margin-top: 0; }
+.anonymous-owner-panel[hidden] { display: none !important; }
+.anonymous-owner-entry textarea {
+  display: block;
+  width: 100%;
+  min-height: 75px;
+  margin-top: 8px;
+  resize: vertical;
+}
+.anonymous-owner-entry button { margin-top: 7px; }
+.anonymous-owner-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.anonymous-owner-actions .owner-login { margin: 0; }
+#anonymous-owner-status { min-height: 16px; margin: 5px 0; color: #c52a49; font-size: 9px; }
 
 /* Keep the guestbook and anonymous messages as two independent sidebar cards. */
 .page-stack .community-column {
@@ -1010,12 +1095,31 @@ body.lightbox-open {
 
   <section class="anonymous-message-box" aria-labelledby="anonymous-message-title">
     <div class="section-title" id="anonymous-message-title">Send a message anonymously</div>
-    <p class="anonymous-hint">leave me a secret. only i can read submissions.</p>
+    <p class="anonymous-hint">leave me a secret. only i can read submissions. your messages and my replies appear below on this browser.</p>
     <form id="anonymous-message-form" class="anonymous-message-form">
       <textarea id="anonymous-message" class="gb-input" rows="4" maxlength="1000" placeholder="type into the void..." aria-label="Anonymous message" required></textarea>
       <button class="btn" type="submit">Send into the void</button>
       <p id="anonymous-message-status" role="status" aria-live="polite"></p>
     </form>
+
+    <section class="anonymous-private-inbox" aria-labelledby="anonymous-private-title">
+      <div class="section-title" id="anonymous-private-title">Your messages</div>
+      <div id="anonymous-sender-messages" class="anonymous-private-list" aria-live="polite">
+        <p class="anonymous-hint">Messages sent from this browser will appear here.</p>
+      </div>
+    </section>
+
+    <div class="anonymous-owner-tools">
+      <button id="anonymous-owner-login" class="owner-login" type="button">Owner inbox login</button>
+      <section id="anonymous-owner-panel" class="anonymous-owner-panel" aria-labelledby="anonymous-owner-title" hidden>
+        <div class="anonymous-owner-actions">
+          <div class="section-title" id="anonymous-owner-title">Private owner inbox</div>
+          <button id="anonymous-owner-logout" class="owner-login" type="button">Log out</button>
+        </div>
+        <p id="anonymous-owner-status" role="status" aria-live="polite"></p>
+        <div id="anonymous-owner-messages" class="anonymous-owner-list"></div>
+      </section>
+    </div>
   </section>
 
   </div>
@@ -1335,9 +1439,115 @@ for (let i = 0; i < 8; i++) {
       SUPABASE_PUBLISHABLE_KEY
     );
 
+  const ANONYMOUS_MESSAGES_FUNCTION_URL = `${SUPABASE_FUNCTIONS_URL}/anonymous-messages`;
+  const ANONYMOUS_SENDER_TOKEN_KEY = "marimeowzillaAnonymousSenderToken";
+  const ANONYMOUS_OWNER_KEY_KEY = "guestbookOwnerKey";
   const anonymousMessageForm = document.getElementById("anonymous-message-form");
   const anonymousMessageInput = document.getElementById("anonymous-message");
   const anonymousMessageStatus = document.getElementById("anonymous-message-status");
+  const anonymousSenderMessages = document.getElementById("anonymous-sender-messages");
+  const anonymousOwnerLogin = document.getElementById("anonymous-owner-login");
+  const anonymousOwnerPanel = document.getElementById("anonymous-owner-panel");
+  const anonymousOwnerMessages = document.getElementById("anonymous-owner-messages");
+  const anonymousOwnerStatus = document.getElementById("anonymous-owner-status");
+  const anonymousOwnerLogout = document.getElementById("anonymous-owner-logout");
+  let anonymousOwnerKey = localStorage.getItem(ANONYMOUS_OWNER_KEY_KEY) || "";
+  let anonymousOwnerUnlocked = false;
+
+  async function callAnonymousMessagesApi(payload) {
+    const response = await fetch(ANONYMOUS_MESSAGES_FUNCTION_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": SUPABASE_PUBLISHABLE_KEY
+      },
+      body: JSON.stringify(payload),
+      cache: "no-store"
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
+    return result;
+  }
+
+  function getAnonymousSenderToken() {
+    let token = localStorage.getItem(ANONYMOUS_SENDER_TOKEN_KEY) || "";
+    if (!/^[a-f0-9]{64}$/i.test(token)) {
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      token = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem(ANONYMOUS_SENDER_TOKEN_KEY, token);
+    }
+    return token;
+  }
+
+  function renderAnonymousSenderMessages(messages) {
+    if (!anonymousSenderMessages) return;
+    if (!messages?.length) {
+      anonymousSenderMessages.innerHTML = '<p class="anonymous-hint">No messages sent from this browser yet.</p>';
+      return;
+    }
+    anonymousSenderMessages.innerHTML = messages.map(entry => `
+      <article class="anonymous-private-entry">
+        <div class="anonymous-private-time">${escapeHtml(new Date(entry.created_at).toLocaleString())}</div>
+        <div class="anonymous-private-label">YOU SENT</div>
+        <div class="anonymous-private-text">${escapeHtml(entry.message)}</div>
+        ${entry.reply ? `
+          <div class="anonymous-private-reply">
+            <div class="anonymous-private-label">REPLY FROM MARI</div>
+            <p>${escapeHtml(entry.reply)}</p>
+            ${entry.replied_at ? `<div class="anonymous-private-time">${escapeHtml(new Date(entry.replied_at).toLocaleString())}</div>` : ""}
+          </div>
+        ` : '<div class="anonymous-private-pending">no reply yet.</div>'}
+      </article>
+    `).join("");
+  }
+
+  async function refreshAnonymousSenderMessages() {
+    if (!anonymousSenderMessages) return;
+    const token = localStorage.getItem(ANONYMOUS_SENDER_TOKEN_KEY);
+    if (!token) {
+      renderAnonymousSenderMessages([]);
+      return;
+    }
+    try {
+      const result = await callAnonymousMessagesApi({ action: "inbox", senderToken: token });
+      renderAnonymousSenderMessages(result.messages || []);
+    } catch (error) {
+      console.error("Could not load your anonymous inbox:", error);
+      anonymousSenderMessages.innerHTML = '<p class="anonymous-hint">Your inbox is temporarily unavailable.</p>';
+    }
+  }
+
+  function renderAnonymousOwnerMessages(messages) {
+    if (!anonymousOwnerMessages) return;
+    if (!messages?.length) {
+      anonymousOwnerMessages.innerHTML = '<p class="anonymous-hint">No messages yet.</p>';
+      return;
+    }
+    anonymousOwnerMessages.innerHTML = messages.map(entry => `
+      <article class="anonymous-owner-entry" data-message-id="${escapeHtml(entry.id)}">
+        <div class="anonymous-owner-time">${escapeHtml(new Date(entry.created_at).toLocaleString())}</div>
+        <div class="anonymous-owner-label">ANONYMOUS MESSAGE</div>
+        <div class="anonymous-owner-text">${escapeHtml(entry.message)}</div>
+        <label class="anonymous-owner-label" for="anonymous-reply-${escapeHtml(entry.id)}">YOUR REPLY</label>
+        <textarea id="anonymous-reply-${escapeHtml(entry.id)}" class="gb-input" maxlength="3000" data-reply-input>${escapeHtml(entry.reply || "")}</textarea>
+        <button class="btn" type="button" data-action="save-reply">Save reply</button>
+        ${entry.replied_at ? `<div class="anonymous-owner-time">Last replied: ${escapeHtml(new Date(entry.replied_at).toLocaleString())}</div>` : ""}
+      </article>
+    `).join("");
+  }
+
+  async function loadAnonymousOwnerMessages() {
+    if (!anonymousOwnerKey || !anonymousOwnerUnlocked) return;
+    if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = "loading inbox...";
+    try {
+      const result = await callAnonymousMessagesApi({ action: "owner_list", ownerKey: anonymousOwnerKey });
+      renderAnonymousOwnerMessages(result.messages || []);
+      if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = `${(result.messages || []).length} message(s)`;
+    } catch (error) {
+      console.error("Could not load owner inbox:", error);
+      if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = "couldn't load the inbox.";
+    }
+  }
 
   anonymousMessageForm?.addEventListener("submit", async event => {
     event.preventDefault();
@@ -1346,18 +1556,16 @@ for (let i = 0; i < 8; i++) {
       anonymousMessageStatus.textContent = "write a message first.";
       return;
     }
-
     const submitButton = anonymousMessageForm.querySelector('button[type="submit"]');
     submitButton.disabled = true;
     anonymousMessageStatus.textContent = "sending...";
-
     try {
-      const { error } = await supabaseClient
-        .from("anonymous_messages")
-        .insert([{ message }]);
-      if (error) throw error;
+      const senderToken = getAnonymousSenderToken();
+      await callAnonymousMessagesApi({ action: "submit", senderToken, message });
       anonymousMessageForm.reset();
-      anonymousMessageStatus.textContent = "message sent into the void.";
+      anonymousMessageStatus.textContent = "message sent. you can see it below.";
+      await refreshAnonymousSenderMessages();
+      if (anonymousOwnerUnlocked) await loadAnonymousOwnerMessages();
     } catch (error) {
       console.error("Anonymous message submission failed:", error);
       anonymousMessageStatus.textContent = "couldn't send it. try again later.";
@@ -1365,6 +1573,92 @@ for (let i = 0; i < 8; i++) {
       submitButton.disabled = false;
     }
   });
+
+  anonymousOwnerLogin?.addEventListener("click", async () => {
+    if (anonymousOwnerUnlocked) {
+      anonymousOwnerPanel.hidden = !anonymousOwnerPanel.hidden;
+      if (!anonymousOwnerPanel.hidden) await loadAnonymousOwnerMessages();
+      return;
+    }
+    const enteredKey = anonymousOwnerKey || window.prompt("Enter owner code:");
+    if (!enteredKey) return;
+    anonymousOwnerLogin.disabled = true;
+    if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = "checking owner code...";
+    try {
+      const result = await callAnonymousMessagesApi({ action: "owner_verify", ownerKey: enteredKey });
+      if (!result.ok) throw new Error("Incorrect owner code");
+      anonymousOwnerKey = enteredKey;
+      anonymousOwnerUnlocked = true;
+      localStorage.setItem(ANONYMOUS_OWNER_KEY_KEY, anonymousOwnerKey);
+      anonymousOwnerPanel.hidden = false;
+      anonymousOwnerLogin.textContent = "Owner inbox";
+      await loadAnonymousOwnerMessages();
+    } catch (error) {
+      console.error("Owner verification failed:", error);
+      if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = "incorrect code or inbox unavailable.";
+      if (enteredKey !== localStorage.getItem(ANONYMOUS_OWNER_KEY_KEY)) {
+        anonymousOwnerKey = "";
+      }
+    } finally {
+      anonymousOwnerLogin.disabled = false;
+    }
+  });
+
+  anonymousOwnerLogout?.addEventListener("click", () => {
+    anonymousOwnerKey = "";
+    anonymousOwnerUnlocked = false;
+    localStorage.removeItem(ANONYMOUS_OWNER_KEY_KEY);
+    anonymousOwnerPanel.hidden = true;
+    anonymousOwnerLogin.textContent = "Owner inbox login";
+    if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = "logged out.";
+    if (anonymousOwnerMessages) anonymousOwnerMessages.innerHTML = "";
+  });
+
+  anonymousOwnerMessages?.addEventListener("click", async event => {
+    const button = event.target.closest('[data-action="save-reply"]');
+    if (!button || !anonymousOwnerUnlocked) return;
+    const entry = button.closest("[data-message-id]");
+    const input = entry?.querySelector("[data-reply-input]");
+    const messageId = entry?.dataset.messageId;
+    const reply = input?.value.trim() || "";
+    if (!messageId || !reply) {
+      if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = "write a reply first.";
+      return;
+    }
+    button.disabled = true;
+    if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = "saving reply...";
+    try {
+      await callAnonymousMessagesApi({ action: "owner_reply", ownerKey: anonymousOwnerKey, messageId, reply });
+      if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = "reply saved. the sender can now see it.";
+      await loadAnonymousOwnerMessages();
+    } catch (error) {
+      console.error("Could not save anonymous reply:", error);
+      if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = "couldn't save the reply.";
+      button.disabled = false;
+    }
+  });
+
+  async function restoreAnonymousOwnerSession() {
+    if (!anonymousOwnerKey) return;
+    try {
+      const result = await callAnonymousMessagesApi({ action: "owner_verify", ownerKey: anonymousOwnerKey });
+      if (!result.ok) {
+        localStorage.removeItem(ANONYMOUS_OWNER_KEY_KEY);
+        anonymousOwnerKey = "";
+        return;
+      }
+      anonymousOwnerUnlocked = true;
+      anonymousOwnerPanel.hidden = false;
+      anonymousOwnerLogin.textContent = "Owner inbox";
+      await loadAnonymousOwnerMessages();
+    } catch (error) {
+      console.error("Could not restore owner inbox session:", error);
+      if (anonymousOwnerStatus) anonymousOwnerStatus.textContent = "owner inbox unavailable.";
+    }
+  }
+
+  await refreshAnonymousSenderMessages();
+  await restoreAnonymousOwnerSession();
     const counterEl = document.getElementById("visit-counter");
     async function handleVisitorCounter() {
       if (!counterEl) return;
