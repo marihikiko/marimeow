@@ -174,18 +174,21 @@ button, input, textarea {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1fr;
+  grid-template-rows: repeat(3, minmax(150px, 1fr));
   gap: 12px;
   margin-top: 14px;
 }
 .bunny-gallery a {
   display: flex;
   min-width: 0;
-  min-height: 0;
+  min-height: 150px;
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  background: #08060a;
+  border: 1px solid #572033;
+  text-decoration: none;
 }
 .bunny-gallery img {
   display: block;
@@ -194,6 +197,8 @@ button, input, textarea {
   min-width: 0;
   max-width: 100%;
   object-fit: contain;
+  filter: saturate(.78) brightness(.88);
+  transition: filter .2s ease, transform .3s ease;
 }
 @media (max-width: 1240px) {
   .page-stack .bunny-card {
@@ -690,32 +695,6 @@ p {
   font-size: 10px;
   text-align: center;
 }
-.bunny-gallery {
-  display: grid;
-  grid-template-columns: 1fr;
-  grid-template-rows: repeat(3, minmax(150px, 1fr));
-  gap: 12px;
-  margin-top: 14px;
-}
-.bunny-gallery a {
-  display: flex;
-  min-width: 0;
-  min-height: 150px;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  background: #08060a;
-  border: 1px solid #572033;
-  text-decoration: none;
-}
-.bunny-gallery img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  filter: saturate(.78) brightness(.88);
-  transition: filter .2s ease, transform .3s ease;
-}
 .bunny-gallery a:hover img {
   filter: saturate(1) brightness(1);
   transform: scale(1.035);
@@ -846,13 +825,9 @@ body.lightbox-open {
   }
   .bunny-gallery {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: auto;
   }
   .bunny-gallery a {
     min-height: 100px;
-  }
-  .bunny-gallery img {
-    height: auto;
   }
 }
 @media (max-width: 480px) {
@@ -884,7 +859,6 @@ body.lightbox-open {
   }
   .bunny-gallery {
     grid-template-columns: 1fr;
-    grid-template-rows: auto;
   }
   .bunny-gallery a {
     min-height: 150px;
